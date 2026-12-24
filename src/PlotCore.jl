@@ -22,7 +22,7 @@ using Cairo: Cairo
 @trait_module
 export Positions, npoints, pointx, pointy, Sample, nvalues, value, ColorSpec, rgba, MarkerShape, outline,
        Colormap, cmapcolor, MappedColors, COLORMAPS,
-       Scale, scaled, scaleticks, ticklabel, Plot, draw!, datalimits, setcolor!,
+       Scale, scaled, scaleticks, ticklabel, Plot, draw!, datalimits, setcolor!, plotlabel, drawsample!, addlegend!,
        Figure, Axis, Lines, Scatter, Bars, VLines, Poly, Labels, Stairs, Hist, Band, Canvas, Transform2D,
        add_axis!, add_lines!, add_scatter!, add_bars!, add_vlines!, add_poly!, add_labels!, add_stairs!, add_hist!, add_band!,
        add_plot!, render_png, newfigure, recolor!, nextcolor!, hidedecorations!, setlimits!, NAMED, MARKERS, PALETTE
@@ -318,11 +318,17 @@ writepng(c::Canvas, path::String) = (Cairo.write_to_png(c.surface, path); nothin
 
 # --- plots: a recipe trait ----------------------------------------------------------------------
 
-"A recipe: its data limits, how it draws itself onto a canvas, and its colour, which may change shape."
+"""
+A recipe: its data limits, how it draws itself onto a canvas, and its colour, which may change shape. A legend lists
+the plots that have a label (`plotlabel`, empty by default), each with the sample it draws (`drawsample!`: centred at
+the pixel (`x`, `y`), `w` pixels wide).
+"""
 @trait Plot begin
     datalimits(p::Plot)::NTuple{4,Float64}
     draw!(p::Plot, c::Canvas, t::Transform2D)::Nothing
     setcolor!(p::Plot, c::ColorSpec)::Nothing
+    plotlabel(p::Plot)::String = ""
+    drawsample!(p::Plot, c::Canvas, x::Float64, y::Float64, w::Float64)::Nothing = nothing
 end
 
 # the loops over data: fully bounded functions, compiled per type of the data at their `@specialize`
@@ -361,14 +367,18 @@ mutable struct Lines
     pos::Positions                  # a field typed by a trait: any member, or a Dynamic{Positions}
     color::ColorSpec
     linewidth::Float64
+    label::String                   # its name in a legend; empty: not listed
 end
+Lines(pos, color, linewidth) = Lines(pos, color, linewidth, "")
 "Markers at points: a shape (one, or one per point) and a colour (one, or one per point)."
 mutable struct Scatter
     pos::Positions
     color::ColorSpec
     markersize::Float64
     marker::MarkerShape
+    label::String                   # its name in a legend; empty: not listed
 end
+Scatter(pos, color, markersize, marker) = Scatter(pos, color, markersize, marker, "")
 "Bars from zero to each point's y, centred at its x."
 mutable struct Bars
     pos::Positions
@@ -475,6 +485,12 @@ function draw!(p::Poly, c::Canvas, t::Transform2D)
     return nothing
 end
 draw!(p::Labels, c::Canvas, t::Transform2D) = (drawlabels(p.pos, c, t, t.xscale, t.yscale, p.texts, p.color, p.fontsize, p.align); nothing)
+plotlabel(p::Lines) = p.label
+plotlabel(p::Scatter) = p.label
+drawsample!(p::Lines, c::Canvas, x::Float64, y::Float64, w::Float64) =
+    (polyline!(c, [x - w / 2, x + w / 2], [y, y], rgba(p.color, 1), p.linewidth); nothing)
+drawsample!(p::Scatter, c::Canvas, x::Float64, y::Float64, w::Float64) =
+    (drawmarkers(p.marker, c, [x], [y], colors(p.color, 1), p.markersize / 2); nothing)
 setcolor!(p::Lines, c::ColorSpec) = (p.color = c; nothing)
 setcolor!(p::Scatter, c::ColorSpec) = (p.color = c; nothing)
 setcolor!(p::Bars, c::ColorSpec) = (p.color = c; nothing)
@@ -613,7 +629,7 @@ setcolor!(b::Band, c::ColorSpec) = (b.color = c; nothing)
 
 """
 An axis in a figure's grid cell (`row`, `col`): its plots (`Dynamic{Plot}`: compiled once), its scales (any
-member: `identity`, `log10`, a user's), its place in the palette,
+member: `identity`, `log10`, a user's), its places in the palette,
 whether it draws its decorations (ticks, their labels, the grid, the axis labels), and its limits (`NaN`: from the data).
 """
 mutable struct Axis
@@ -625,13 +641,23 @@ mutable struct Axis
     yscale::Scale
     row::Int
     col::Int
-    cycled::Int                     # plots given the palette's colours so far
+    cycled::Dict{Symbol,Int}        # per kind of plot, how many were given the palette's colours so far
     decorations::Bool
     limits::NTuple{4,Float64}       # xmin, xmax, ymin, ymax in data coordinates; NaN where the data decide
+    legend::Symbol                  # where its legend is (`:rt`, right top); `:none` without one
 end
 const AUTOLIMITS = (NaN, NaN, NaN, NaN)
-Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col, cycled) =
-    Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col, cycled, true, AUTOLIMITS)
+Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col) =
+    Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col, Dict{Symbol,Int}(), true, AUTOLIMITS, :none)
+const LEGENDS = (:lt, :ct, :rt, :lc, :cc, :rc, :lb, :cb, :rb)
+"Show a legend of the axis's plots that have a label; `position` is left, centre or right, then top, centre or bottom: `:rt`."
+function addlegend!(ax::Axis, position::Symbol)
+    position in LEGENDS || throw(ArgumentError("unknown legend position :$position. The positions are $(join((string(":", p) for p in LEGENDS), ", "))"))
+    any(p -> !isempty(plotlabel(p)), ax.plots) ||
+        throw(ArgumentError("no plot of the axis has a label: give one where the plot is made, as in `lines!(ax, x, y; label = \"model\")`"))
+    ax.legend = position
+    return nothing
+end
 "Hide the axis's decorations: ticks, their labels, the grid and the axis labels (the frame and the title stay)."
 hidedecorations!(ax::Axis) = (ax.decorations = false; nothing)
 "Fix the axis's limits in data coordinates; `NaN` leaves a side to the data."
@@ -646,19 +672,19 @@ end
 const PALETTE = NTuple{4,Float64}[(0 / 255, 114 / 255, 178 / 255, 1.0), (230 / 255, 159 / 255, 0 / 255, 1.0),
     (0 / 255, 158 / 255, 115 / 255, 1.0), (204 / 255, 121 / 255, 167 / 255, 1.0), (86 / 255, 180 / 255, 233 / 255, 1.0),
     (213 / 255, 94 / 255, 0 / 255, 1.0), (240 / 255, 228 / 255, 66 / 255, 1.0)]
-"The axis's next colour of the palette."
-nextcolor!(ax::Axis) = (ax.cycled += 1; PALETTE[mod1(ax.cycled, length(PALETTE))])
+"The axis's next colour of the palette for a kind of plot (`:lines`, `:scatter`): the first line and the first scatter share one, as in Makie."
+nextcolor!(ax::Axis, kind::Symbol) = (k = ax.cycled[kind] = get(ax.cycled, kind, 0) + 1; PALETTE[mod1(k, length(PALETTE))])
 "Give plot `k` another colour, of any conforming type: a symbol, a vector, a user's gradient (one dispatch per change)."
 Base.@nospecializeinfer recolor!(ax::Axis, k::Int, @nospecialize(c::ColorSpec)) = setcolor!(ax.plots[k], c)   # compiled once; the colour passed as given
 
 "A figure with one linear axis."
 newfigure(width::Int, height::Int, title::String, xlabel::String, ylabel::String) =
-    Figure(width, height, Axis[Axis(Plot[], title, xlabel, ylabel, identity, identity, 1, 1, 0)])
+    Figure(width, height, Axis[Axis(Plot[], title, xlabel, ylabel, identity, identity, 1, 1)])
 newfigure(width::Int, height::Int, title::String) = newfigure(width, height, title, "", "")
 "Add an axis in cell (`row`, `col`) with scales of any conforming type, kept as given (the door compiled once, `@nospecialize`)."
 Base.@nospecializeinfer function add_axis!(f::Figure, row::Int, col::Int, @nospecialize(xscale::Scale), @nospecialize(yscale::Scale), title::String, xlabel::String, ylabel::String)
     (row >= 1 && col >= 1) || throw(ArgumentError("a grid cell is (row, col) from (1, 1), not ($row, $col)"))
-    ax = Axis(Plot[], title, xlabel, ylabel, xscale, yscale, row, col, 0)
+    ax = Axis(Plot[], title, xlabel, ylabel, xscale, yscale, row, col)
     push!(f.axes, ax)
     return ax
 end
@@ -667,13 +693,13 @@ end
 Base.@nospecializeinfer add_plot!(ax::Axis, @nospecialize(p::Plot)) = (push!(ax.plots, p); nothing)
 # the library's recipes, made from arguments each door takes `@nospecialize` (compiled once): each keeps its
 # plot in the axis as a box, `Dynamic{Plot}`, and returns the plot
-Base.@nospecializeinfer function add_lines!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), linewidth::Float64)
-    p = Lines(pos, color, linewidth)
+Base.@nospecializeinfer function add_lines!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), linewidth::Float64, label::String)
+    p = Lines(pos, color, linewidth, label)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_scatter!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), markersize::Float64, @nospecialize(marker::MarkerShape))
-    p = Scatter(pos, color, markersize, marker)
+Base.@nospecializeinfer function add_scatter!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), markersize::Float64, @nospecialize(marker::MarkerShape), label::String)
+    p = Scatter(pos, color, markersize, marker, label)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
@@ -758,7 +784,61 @@ function drawaxis!(c::Canvas, ax::Axis, x0::Float64, y0::Float64, w::Float64, h:
         draw!(p, c, t)                                 # one dispatch per plot; its loops run compiled per key
     end
     clip && Cairo.restore(c.ctx)
+    ax.legend === :none || drawlegend!(c, ax, l, r, top, b)
     return nothing
+end
+"The axis's legend, in the plot area from (`l`, `top`) to (`r`, `b`): a line per plot with a label, its sample before it."
+function drawlegend!(c::Canvas, ax::Axis, l::Float64, r::Float64, top::Float64, b::Float64)
+    n, textwidth = 0, 0.0
+    Cairo.select_font_face(c.ctx, "Sans", Cairo.FONT_SLANT_NORMAL, Cairo.FONT_WEIGHT_NORMAL)
+    Cairo.set_font_size(c.ctx, 11.0)
+    for p in ax.plots
+        s = plotlabel(p)
+        isempty(s) && continue
+        n += 1
+        textwidth = max(textwidth, Cairo.text_extents(c.ctx, s)[3])
+    end
+    n == 0 && return nothing
+    row, sample, pad, margin = 18.0, 22.0, 7.0, 8.0
+    w, h = 3 * pad + sample + textwidth, n * row + pad
+    at = String(ax.legend)
+    x = at[1] == 'l' ? l + margin : at[1] == 'r' ? r - margin - w : (l + r - w) / 2
+    y = at[2] == 't' ? top + margin : at[2] == 'b' ? b - margin - h : (top + b - h) / 2
+    fillrect!(c, x, y, w, h, (1.0, 1.0, 1.0, 0.9))
+    polyline!(c, [x, x + w, x + w, x, x], [y, y, y + h, y + h, y], (0.6, 0.6, 0.6, 1.0), 0.8)
+    k = 0
+    for p in ax.plots
+        s = plotlabel(p)
+        isempty(s) && continue
+        line = y + pad / 2 + (k + 0.5) * row
+        drawsample!(p, c, x + pad + sample / 2, line, sample)
+        text!(c, x + 2 * pad + sample, line + 4.0, s, 11.0, :left, (0.0, 0.0, 0.0, 1.0))
+        k += 1
+    end
+    return nothing
+end
+
+# --- printing: what one wants to see at the prompt, a line or a few ----------------------------------
+
+_count(n::Int, what::String) = string(n, " ", what, n == 1 ? "" : "s")
+Base.show(io::IO, p::Lines) = print(io, "Lines(", _count(npoints(p.pos), "point"), ")")
+Base.show(io::IO, p::Scatter) = print(io, "Scatter(", _count(npoints(p.pos), "point"), ")")
+Base.show(io::IO, p::Bars) = print(io, "Bars(", _count(npoints(p.pos), "bar"), ")")
+Base.show(io::IO, p::VLines) = print(io, "VLines(", _count(npoints(p.pos), "line"), ")")
+Base.show(io::IO, p::Poly) = print(io, "Poly(", _count(npoints(p.pos), "point"), ")")
+Base.show(io::IO, p::Labels) = print(io, "Labels(", _count(length(p.texts), "text"), ")")
+Base.show(io::IO, p::Stairs) = print(io, "Stairs(", _count(npoints(p.pos), "point"), ")")
+Base.show(io::IO, p::Hist) = print(io, "Hist(", _count(nvalues(p.values), "value"), " in ", _count(p.bins, "bin"), ")")
+Base.show(io::IO, p::Band) = print(io, "Band(", _count(npoints(p.lower), "point"), ")")
+_axistext(ax::Axis) = string("[", ax.row, ", ", ax.col, "] ", isempty(ax.title) ? "" : string('"', ax.title, "\", "), _count(length(ax.plots), "plot"))
+Base.show(io::IO, ax::Axis) = print(io, "Axis ", _axistext(ax))
+Base.show(io::IO, f::Figure) = print(io, "Figure(", f.width, " × ", f.height, ", ", _count_axes(length(f.axes)), ")")
+_count_axes(n::Int) = n == 1 ? "1 axis" : string(n, " axes")
+function Base.show(io::IO, ::MIME"text/plain", f::Figure)
+    print(io, "Figure, ", f.width, " × ", f.height, ", ", _count_axes(length(f.axes)), " (`save(\"figure.png\", fig)` writes it)")
+    for ax in f.axes
+        print(io, "\n  ", _axistext(ax))
+    end
 end
 
 "Render a figure into a PNG file, `px_per_unit` pixels per unit of the figure's size."

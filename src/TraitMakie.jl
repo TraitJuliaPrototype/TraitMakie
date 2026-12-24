@@ -23,7 +23,7 @@ using TraitWorld
 include("PlotCore.jl")
 using .PlotCore
 export Figure, Axis, lines, lines!, scatter, scatter!, barplot, barplot!, hist, hist!, vlines!, stairs, stairs!, band, band!,
-       poly, poly!, text!, linesegments!, plot!, save, figure, recolor!, hidedecorations!, limits!, Live, onchange,
+       poly, poly!, text!, linesegments!, plot!, save, figure, recolor!, hidedecorations!, limits!, axislegend, Live, onchange,
        Positions, npoints, pointx, pointy, Sample, nvalues, value, ColorSpec, rgba, MarkerShape, outline, Scale, Plot,
        Colormap, MappedColors, Lines, Scatter, Bars, VLines, Poly, Labels, Stairs, Hist, Band
 
@@ -72,10 +72,16 @@ _align(a::Symbol) = a in (:left, :center, :right) ? a :
 
 "`x, y` vectors as one value PlotCore's bounds take: an n × 2 matrix (an explicit conversion)."
 _xy(x::AbstractVector, y::AbstractVector) =
-    length(x) == length(y) ? hcat(Vector{Float64}(x), Vector{Float64}(y)) :
+    length(x) == length(y) ? hcat(_numbers(x), _numbers(y)) :
     throw(DimensionMismatch("x has $(length(x)) values, y has $(length(y))"))
+_numbers(x::AbstractVector) = Vector{Float64}(x)
+_numbers(x::AbstractVector{Union{Missing,T}}) where {T<:Real} = any(ismissing, x) ?
+    throw(ArgumentError("the data has missing values: plot the rows that have one, as `dropmissing` or `skipmissing` gives them")) :
+    Vector{Float64}(x)
 _sample(x::Vector{<:Real}) = x
 _sample(x::AbstractVector{<:Real}) = Vector{Float64}(x)
+_sample(x::AbstractVector{Union{Missing,T}}) where {T<:Real} = _numbers(x)
+_sample(x::Base.SkipMissing) = Vector{Float64}(collect(x))
 _sample(x) = x                                      # a user's type conforming to Sample
 
 # --- attributes: a value assigned to a plot's field is translated at the field's bound -----------
@@ -102,11 +108,11 @@ _axis(fig::Fig) = isempty(fig.axes) ? throw(ArgumentError("the figure has no axi
 
 # Each `f!(fig, …)` adds a plot and returns it; its attributes may be changed later (`p.color = x`).
 lines!(fig::Fig, x::AbstractVector, y::AbstractVector; kw...) = lines!(fig, _xy(x, y); kw...)
-lines!(fig::Fig, data; color = :blue, linewidth = 1.5) =                     # data conforming to Positions
-    PlotCore.add_lines!(_axis(fig), data, _color(color), Float64(linewidth))
+lines!(fig::Fig, data; color = :blue, linewidth = 1.5, label = "") =         # data conforming to Positions
+    PlotCore.add_lines!(_axis(fig), data, _color(color), Float64(linewidth), String(label))
 scatter!(fig::Fig, x::AbstractVector, y::AbstractVector; kw...) = scatter!(fig, _xy(x, y); kw...)
-scatter!(fig::Fig, data; color = :black, markersize = 6, marker = :circle) =
-    PlotCore.add_scatter!(_axis(fig), data, _color(color), Float64(markersize), _marker(marker))
+scatter!(fig::Fig, data; color = :black, markersize = 6, marker = :circle, label = "") =
+    PlotCore.add_scatter!(_axis(fig), data, _color(color), Float64(markersize), _marker(marker), String(label))
 barplot!(fig::Fig, x::AbstractVector, y::AbstractVector; color = :blue, width = nothing) =
     PlotCore.add_bars!(_axis(fig), _xy(x, y), _color(color), Float64(something(width, _gap(x))))
 "Bars' default width: 80% of the smallest gap between neighbouring x."
@@ -142,6 +148,38 @@ for f in (:lines, :scatter, :barplot, :hist, :stairs, :band, :poly)
         (fig = figure(; size, title, xlabel, ylabel); $f!(fig, args...; kw...); fig)
 end
 
+"""
+    hist(x; bins = 10, color = :blue, title = "", xlabel = "", ylabel = "", size = (600, 400)) -> Figure
+
+A figure with a histogram of the numbers `x` in `bins` equal bins. `x` is a vector, `skipmissing(v)`, or a value of a
+type that implements `Sample`. `hist!(fig, x; bins, color)` adds one to a figure.
+"""
+hist
+"""
+    lines(x, y; color = :blue, linewidth = 1.5, label = "", title, xlabel, ylabel, size) -> Figure
+    lines(points; …)
+
+A figure with a line through the points. `lines!(ax, x, y; …)` adds one to an axis or a figure and returns the plot,
+whose attributes may be changed (`p.color = :red`). A `label` is listed by [`axislegend`](@ref).
+"""
+lines
+"""
+    scatter(x, y; color = :black, markersize = 6, marker = :circle, label = "", title, xlabel, ylabel, size) -> Figure
+    scatter(points; …)
+
+A figure with a marker at each point. `scatter!(ax, x, y; …)` adds markers to an axis or a figure and returns the plot.
+`color` and `marker` are one value, or a vector with one per point.
+"""
+scatter
+"    barplot(x, y; color = :blue, width, title, xlabel, ylabel, size) -> Figure\n\nA figure with a bar from zero to each `y`. `barplot!(fig, x, y; …)` adds bars to a figure."
+barplot
+"    stairs(x, y; step = :pre, color = :blue, linewidth = 1.5, …) -> Figure\n\nA figure with a step line; `step` is `:pre`, `:post` or `:center`. `stairs!(fig, x, y; …)` adds one to a figure."
+stairs
+"    band(x, lower, upper; color, …) -> Figure\n\nA figure with the area between two curves filled. `band!(fig, x, lower, upper; …)` adds one to a figure."
+band
+"    poly(x, y; color = :gray, …) -> Figure\n\nA figure with a filled polygon through the points. `poly!(fig, x, y; …)` adds one to a figure."
+poly
+
 "Give the figure's plot `k` another colour: any value `ColorSpec` takes, whatever the colour was before."
 recolor!(fig::Fig, k::Integer, color) = (PlotCore.recolor!(_axis(fig), Int(k), _color(color)); fig)
 
@@ -169,21 +207,30 @@ conforming to `Scale` (`identity`, `log10`, a user's).
 PlotCore.Axis(gp::GridPosition; xscale = identity, yscale = identity, title = "", xlabel = "", ylabel = "") =
     PlotCore.add_axis!(gp.fig, gp.row, gp.col, xscale, yscale, String(title), String(xlabel), String(ylabel))
 const Ax = PlotCore.Axis
-"A plot's colour: as given, else the axis's next of the palette (upstream's cycle)."
-_cycled(ax::Ax, color) = color === nothing ? PlotCore.nextcolor!(ax) : _color(color)
-_cycled(ax::Ax, color, colormap, colorrange) = color === nothing ? PlotCore.nextcolor!(ax) : _color(color, colormap, colorrange)
+"A plot's colour: as given, else the axis's next of the palette for its kind (upstream's cycle, one per plotting function)."
+_cycled(ax::Ax, kind::Symbol, color) = color === nothing ? PlotCore.nextcolor!(ax, kind) : _color(color)
+_cycled(ax::Ax, kind::Symbol, color, colormap, colorrange) =
+    color === nothing ? PlotCore.nextcolor!(ax, kind) : _color(color, colormap, colorrange)
 lines!(ax::Ax, x::AbstractVector, y::AbstractVector; kw...) = lines!(ax, _xy(x, y); kw...)
-lines!(ax::Ax, data; color = nothing, linewidth = 1.5, colormap = :viridis, colorrange = nothing) =
-    PlotCore.add_lines!(ax, data, _cycled(ax, color, colormap, colorrange), Float64(linewidth))
+lines!(ax::Ax, data; color = nothing, linewidth = 1.5, colormap = :viridis, colorrange = nothing, label = "") =
+    PlotCore.add_lines!(ax, data, _cycled(ax, :lines, color, colormap, colorrange), Float64(linewidth), String(label))
 scatter!(ax::Ax, x::AbstractVector, y::AbstractVector; kw...) = scatter!(ax, _xy(x, y); kw...)
-scatter!(ax::Ax, data; color = nothing, markersize = 9, marker = :circle, colormap = :viridis, colorrange = nothing) =
-    PlotCore.add_scatter!(ax, data, _cycled(ax, color, colormap, colorrange), Float64(markersize), _marker(marker))
+scatter!(ax::Ax, data; color = nothing, markersize = 9, marker = :circle, colormap = :viridis, colorrange = nothing, label = "") =
+    PlotCore.add_scatter!(ax, data, _cycled(ax, :scatter, color, colormap, colorrange), Float64(markersize), _marker(marker), String(label))
+"""
+    axislegend(ax; position = :rt)
+
+A legend in the axis: a line for each plot that was given a `label` (`scatter!(ax, x, y; label = "data")`), in the
+order they were added. `position` is left, centre or right (`l`, `c`, `r`), then top, centre or bottom (`t`, `c`, `b`).
+"""
+axislegend(ax::Ax; position::Symbol = :rt) = (PlotCore.addlegend!(ax, position); ax)
+axislegend(fig::Fig; position::Symbol = :rt) = axislegend(_axis(fig); position)
 "Line segments between points 1 and 2, 3 and 4, …: one line each."
 function linesegments!(ax::Ax, data; color = nothing, linewidth = 1.5, linestyle = nothing)
-    c = _cycled(ax, color)
+    c = _cycled(ax, :linesegments, color)
     n = npoints(data)
     for k in 1:2:n-1
-        PlotCore.add_lines!(ax, [pointx(data, k) pointy(data, k); pointx(data, k + 1) pointy(data, k + 1)], c, Float64(linewidth))
+        PlotCore.add_lines!(ax, [pointx(data, k) pointy(data, k); pointx(data, k + 1) pointy(data, k + 1)], c, Float64(linewidth), "")
     end
     return ax
 end
@@ -281,7 +328,14 @@ if Base.generating_output(true)
         lines!(a1, xs, sin.(k .* xs))
         lines!(a2, exp10.(xs), cos.(k .* xs))
     end
+    scatter!(a1, xs, cos.(xs); label = "data")
+    lines!(a1, xs, cos.(xs); label = "model")
+    axislegend(a1)
     save(path, fu; px_per_unit = 1)
+    for x in (fu, a1, a1.plots[1], f, h)                                         # as the prompt shows them
+        show(IOContext{IO}(IOBuffer()), MIME"text/plain"(), x)
+    end
+    hist(skipmissing([1.0, missing, 2.0]))
     rm(path; force = true)
     end
 end
