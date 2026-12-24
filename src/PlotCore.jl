@@ -48,7 +48,7 @@ end
 # a vector of points that are vectors themselves: GeometryBasics' `Point2f` (a `StaticVector`, an `AbstractVector`),
 # `[x, y]` pairs. No dependency on the points' package: a family of Base's abstract types, each a member with
 # every subtype (traits §5.8, §5.9)
-@implement Positions AbstractVector{P} where {P <: AbstractVector{<:Real}} begin
+@implement Positions AbstractVector{P} where {P <: AbstractVector{<:Floatable}} begin
     npoints(p) = length(p)
     pointx(p, i) = Float64(p[i][1])
     pointy(p, i) = Float64(p[i][2])
@@ -59,7 +59,7 @@ end
     nvalues(s::Sample)::Int
     value(s::Sample, i::Int)::Float64
 end
-@implement Sample Vector{T} where {T <: Real} begin
+@implement Sample Vector{T} where {T <: Floatable} begin
     nvalues(s) = length(s)
     value(s, i) = Float64(s[i])
 end
@@ -369,7 +369,7 @@ mutable struct Lines
     linewidth::Float64
     label::String                   # its name in a legend; empty: not listed
 end
-Lines(pos, color, linewidth) = Lines(pos, color, linewidth, "")
+Lines(pos::Positions, color::ColorSpec, linewidth::Float64) = Lines(pos, color, linewidth, "")
 "Markers at points: a shape (one, or one per point) and a colour (one, or one per point)."
 mutable struct Scatter
     pos::Positions
@@ -378,7 +378,7 @@ mutable struct Scatter
     marker::MarkerShape
     label::String                   # its name in a legend; empty: not listed
 end
-Scatter(pos, color, markersize, marker) = Scatter(pos, color, markersize, marker, "")
+Scatter(pos::Positions, color::ColorSpec, markersize::Float64, marker::MarkerShape) = Scatter(pos, color, markersize, marker, "")
 "Bars from zero to each point's y, centred at its x."
 mutable struct Bars
     pos::Positions
@@ -647,7 +647,7 @@ mutable struct Axis
     legend::Symbol                  # where its legend is (`:rt`, right top); `:none` without one
 end
 const AUTOLIMITS = (NaN, NaN, NaN, NaN)
-Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col) =
+Axis(plots::Vector{Plot}, title::String, xlabel::String, ylabel::String, xscale::Scale, yscale::Scale, row::Int, col::Int) =
     Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col, Dict{Symbol,Int}(), true, AUTOLIMITS, :none)
 const LEGENDS = (:lt, :ct, :rt, :lc, :cc, :rc, :lb, :cb, :rb)
 "Show a legend of the axis's plots that have a label; `position` is left, centre or right, then top, centre or bottom: `:rt`."
