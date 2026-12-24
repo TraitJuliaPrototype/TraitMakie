@@ -207,6 +207,9 @@ conforming to `Scale` (`identity`, `log10`, a user's).
 PlotCore.Axis(gp::GridPosition; xscale = identity, yscale = identity, title = "", xlabel = "", ylabel = "") =
     PlotCore.add_axis!(gp.fig, gp.row, gp.col, xscale, yscale, String(title), String(xlabel), String(ylabel))
 const Ax = PlotCore.Axis
+# (a plot without a label, its fields given as the values they convert from: `Lines(points, :red, 2.0)`)
+PlotCore.Lines(pos, color, linewidth) = PlotCore.Lines(pos, color, linewidth, "")
+PlotCore.Scatter(pos, color, markersize, marker) = PlotCore.Scatter(pos, color, markersize, marker, "")
 "A plot's colour: as given, else the axis's next of the palette for its kind (upstream's cycle, one per plotting function)."
 _cycled(ax::Ax, kind::Symbol, color) = color === nothing ? PlotCore.nextcolor!(ax, kind) : _color(color)
 _cycled(ax::Ax, kind::Symbol, color, colormap, colorrange) =
