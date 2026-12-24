@@ -651,7 +651,7 @@ Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col) =
     Axis(plots, title, xlabel, ylabel, xscale, yscale, row, col, Dict{Symbol,Int}(), true, AUTOLIMITS, :none)
 const LEGENDS = (:lt, :ct, :rt, :lc, :cc, :rc, :lb, :cb, :rb)
 "Show a legend of the axis's plots that have a label; `position` is left, centre or right, then top, centre or bottom: `:rt`."
-function addlegend!(ax::Axis, position::Symbol)
+function addlegend!(ax::Axis, position::Symbol)::Nothing
     position in LEGENDS || throw(ArgumentError("unknown legend position :$position. The positions are $(join((string(":", p) for p in LEGENDS), ", "))"))
     any(p -> !isempty(plotlabel(p)), ax.plots) ||
         throw(ArgumentError("no plot of the axis has a label: give one where the plot is made, as in `lines!(ax, x, y; label = \"model\")`"))
