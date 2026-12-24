@@ -231,3 +231,37 @@ end
         @test isfile(save(png("forms"), f))
     end
 end
+
+@testset "TraitMakie: labels and a legend" begin
+    xs = collect(0.0:0.5:5.0)
+    draw(; legend = true, label = "data") = begin
+        fig = Figure(size = (400, 300)); ax = Axis(fig[1, 1])
+        scatter!(ax, xs, xs; label); lines!(ax, xs, 2 .* xs; label = "model"); lines!(ax, xs, 3 .* xs)
+        legend && axislegend(ax; position = :lt)
+        fig
+    end
+    a, b = save(png("legend"), draw()), save(png("nolegend"), draw(legend = false))
+    @test 0.005 < pngdiff(a, b) < 0.2 && pngdiff(a, save(png("legend2"), draw(label = "other"))) > 0
+    A, B = pngpixels(a), pngpixels(b)
+    changed = findall(A .!= B)
+    @test maximum(i -> i[1], changed) < 200 && maximum(i -> i[2], changed) < 150        # left, top: `:lt`
+    @test_throws "no plot of the axis has a label" axislegend(lines(xs, xs))
+    @test_throws "unknown legend position" axislegend(lines(xs, xs; label = "a"); position = :middle)
+    # one colour cycle per plotting function: a group's points and its line share a colour
+    ax = Axis(Figure()[1, 1])
+    p, q, r = scatter!(ax, xs, xs), lines!(ax, xs, xs), scatter!(ax, xs, xs)
+    @test p.color == q.color && p.color != r.color
+end
+
+@testset "TraitMakie: what the prompt shows, and data with missing values" begin
+    f = hist([1.0, 2.0, 2.5]; bins = 5, title = "h")
+    @test sprint(show, MIME"text/plain"(), f) ==
+          "Figure, 600 × 400, 1 axis (`save(\"figure.png\", fig)` writes it)\n  [1, 1] \"h\", 1 plot"
+    @test sprint(show, f.axes[1].plots[1]) == "Dynamic{Plot}(Hist(3 values in 5 bins))" && sprint(show, lines!(f, [1.0, 2.0], [1.0, 2.0])) == "Lines(2 points)"
+    v = Union{Missing, Float64}[1.0, missing, 2.0]
+    @test datalim(hist(skipmissing(v)), 1) == datalim(hist([1.0, 2.0]), 1)
+    @test_throws "dropmissing" hist(v)
+    @test_throws "dropmissing" lines(v, v)
+    @test lines([1.0, 2.0], Union{Missing, Float64}[1.0, 2.0]) isa Figure               # none is missing
+    @test occursin("bins", string(@doc hist)) && occursin("label", string(@doc lines)) && occursin("position", string(@doc axislegend))
+end
