@@ -4,7 +4,8 @@ A plotting library written with traits, with Makie's shape at a small fraction o
 
 ## The package
 
-- **`PlotCore`** (`src/PlotCore.jl`, `src/colormaps.jl`): the trait module (`@trait_module`).
+- **`PlotCore`** (`src/PlotCore.jl`, `src/colormaps.jl`): the trait module, fully typed (`@enforce_fully_typed @trait_module check = bounds`).
+- **`Backend`** (`src/Backend.jl`): the functions of Cairo that `PlotCore` calls, each with what it is assumed to return. The tests run each.
   - Traits: `Positions` (points by index), `Sample` (values a histogram bins), `ColorSpec` (a colour, or one per point), `Colormap` (a colour for each value in [0, 1]), `MarkerShape` (an outline per point), `Scale` (an axis's scale and its ticks), `Plot` (a recipe: `datalimits`, `draw!`, `setcolor!`, and for a legend `plotlabel` and `drawsample!`, which have defaults).
   - Members: `Matrix{Float64}` (n × 2), `Vector{NTuple{2,Float64}}` and any vector of 2-vectors as positions; `Vector{<:Real}` as a sample; `ColorName`, an RGBA tuple, a vector of either, and `MappedColors` (numbers through a colormap and a range) as colours; `ColormapName` and a vector of RGBA stops as colormaps; `MarkerName` and `Vector{MarkerName}` as markers; `typeof(identity)` and `typeof(log10)` as scales.
   - Plots: the primitives `Lines`, `Scatter`, `Bars`, `VLines`, `Poly`, `Labels`; the recipes with children `Stairs`, `Hist`, `Band`, which rebuild their children from their own data and attributes at each render.
