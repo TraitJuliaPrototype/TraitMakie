@@ -1,7 +1,7 @@
 using Test, TraitMakie, TraitWorld
 import PlainPlots
 const PC = TraitMakie.PlotCore
-const Cairo = PC.Cairo
+const Cairo = TraitMakie.Backend.Cairo
 
 struct Trajectory; name::String; pts::Vector{NTuple{2,Float64}}; end
 @implement Positions Trajectory by pts              # forwards to its field `pts`
@@ -264,4 +264,31 @@ end
     @test_throws "dropmissing" lines(v, v)
     @test lines([1.0, 2.0], Union{Missing, Float64}[1.0, 2.0]) isa Figure               # none is missing
     @test occursin("bins", string(@doc hist)) && occursin("label", string(@doc lines)) && occursin("position", string(@doc axislegend))
+end
+
+@testset "TraitMakie: each assumption about Cairo, run and asked" begin
+    B = TraitMakie.Backend
+    ran = Set{Symbol}()
+    run(f, T, args...) = (push!(ran, nameof(f)); x = f(args...); @test x isa T; x)
+    s = run(B.surface, B.Surface, 40, 30); c = run(B.context, B.Context, s)
+    p = run(B.pattern_create_linear, B.Pattern, 0.0, 0.0, 40.0, 0.0)
+    run(B.pattern_add_color_stop_rgba, Nothing, p, 0.0, 1.0, 0.0, 0.0, 1.0)
+    run(B.save, Nothing, c); run(B.translate, Nothing, c, 1.0, 1.0); run(B.rotate, Nothing, c, 0.1); run(B.scale, Nothing, c, 2.0, 2.0)
+    run(B.set_source_rgba, Nothing, c, 0.0, 0.0, 1.0, 1.0); run(B.set_line_width, Nothing, c, 2.0)
+    run(B.move_to, Nothing, c, 1.0, 1.0); run(B.line_to, Nothing, c, 9.0, 9.0); run(B.line_to, Nothing, c, 9.0, 1.0)
+    run(B.close_path, Nothing, c); run(B.stroke, Nothing, c)
+    run(B.rectangle, Nothing, c, 0.0, 0.0, 10.0, 10.0); run(B.clip, Nothing, c)
+    run(B.set_source, Nothing, c, p); run(B.rectangle, Nothing, c, 0.0, 0.0, 5.0, 5.0); run(B.fill, Nothing, c); run(B.restore, Nothing, c)
+    run(B.select_sans, Nothing, c); run(B.set_font_size, Nothing, c, 10.0)
+    @test size(run(B.text_extents, Matrix{Float64}, c, "abc")) == (6, 1)
+    run(B.show_text, Nothing, c, "abc")
+    mktempdir() do dir
+        f = joinpath(dir, "a.png")
+        @test run(B.write_to_png, Int32, s, f) == 0 && filesize(f) > 0
+    end
+    as = assumptions(B; own = true)
+    @test length(as) == 24 && Set(a.method.name for a in as) == ran
+    @test all(x -> x.state === :holds, check_assumptions(B).rows)
+    # no other module of the package assumes anything, or calls Cairo by itself
+    @test isempty(assumptions(PC; own = true)) && !isdefined(PC, :Cairo)
 end

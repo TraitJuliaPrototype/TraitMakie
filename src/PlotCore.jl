@@ -13,13 +13,11 @@
 #     data and attributes at each render, so a changed attribute or a live source shows on the
 #     next render. A user's recipe conforms too.
 # A figure holds axes in a grid; each axis keeps its plots and its scales.
-# Cairo is called directly (wrapping by facts, writeup/explorations/wrapping-by-facts.md): the
-# code compiled by facts may call any Julia code; it depends on Cairo's methods only through dispatch
-# facts at concrete signatures.
+# Cairo is called through `Backend`, which states what each of its functions returns.
 module PlotCore
 using TraitWorld
-using Cairo: Cairo
-@trait_module
+using ..Backend: Backend
+@enforce_fully_typed @trait_module check = bounds
 export Positions, npoints, pointx, pointy, Sample, nvalues, value, ColorSpec, rgba, MarkerShape, outline,
        Colormap, cmapcolor, MappedColors, COLORMAPS,
        Scale, scaled, scaleticks, ticklabel, Plot, draw!, datalimits, setcolor!, plotlabel, drawsample!, addlegend!,
@@ -213,8 +211,8 @@ end
 
 "Where a plot draws: a Cairo image surface and its context."
 struct Canvas
-    surface::Cairo.CairoSurfaceBase{UInt32}
-    ctx::Cairo.CairoContext
+    surface::Backend.Surface
+    ctx::Backend.Context
     width::Int
     height::Int
 end
@@ -236,85 +234,85 @@ end
 @inline px(t::Transform2D, x::Float64) = t.ax * x + t.bx
 @inline py(t::Transform2D, y::Float64) = t.ay * y + t.by
 
-# the backend's primitives, calling Cairo.jl directly
+# drawing in pixels, by the backend's functions
 function newcanvas(w::Int, h::Int)
-    s = Cairo.CairoARGBSurface(w, h)
-    return Canvas(s, Cairo.CairoContext(s), w, h)
+    s = Backend.surface(w, h)
+    return Canvas(s, Backend.context(s), w, h)
 end
 function polyline!(c::Canvas, xs::Vector{Float64}, ys::Vector{Float64}, col::NTuple{4,Float64}, lw::Float64)
     isempty(xs) && return nothing
     ctx = c.ctx
-    Cairo.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
-    Cairo.set_line_width(ctx, lw)
-    Cairo.move_to(ctx, xs[1], ys[1])
+    Backend.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
+    Backend.set_line_width(ctx, lw)
+    Backend.move_to(ctx, xs[1], ys[1])
     for i in 2:length(xs)
-        Cairo.line_to(ctx, xs[i], ys[i])
+        Backend.line_to(ctx, xs[i], ys[i])
     end
-    Cairo.stroke(ctx)
+    Backend.stroke(ctx)
     return nothing
 end
 "A filled polygon through the pixel points (closed)."
 function polygon!(c::Canvas, xs::Vector{Float64}, ys::Vector{Float64}, col::NTuple{4,Float64})
     length(xs) < 3 && return nothing
     ctx = c.ctx
-    Cairo.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
-    Cairo.move_to(ctx, xs[1], ys[1])
+    Backend.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
+    Backend.move_to(ctx, xs[1], ys[1])
     for i in 2:length(xs)
-        Cairo.line_to(ctx, xs[i], ys[i])
+        Backend.line_to(ctx, xs[i], ys[i])
     end
-    Cairo.close_path(ctx)
-    Cairo.fill(ctx)
+    Backend.close_path(ctx)
+    Backend.fill(ctx)
     return nothing
 end
 function text!(c::Canvas, x::Float64, y::Float64, s::String, size::Float64, halign::Symbol, col::NTuple{4,Float64})
     ctx = c.ctx
-    Cairo.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
-    Cairo.select_font_face(ctx, "Sans", Cairo.FONT_SLANT_NORMAL, Cairo.FONT_WEIGHT_NORMAL)
-    Cairo.set_font_size(ctx, size)
-    ext = Cairo.text_extents(ctx, s)
+    Backend.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
+    Backend.select_sans(ctx)
+    Backend.set_font_size(ctx, size)
+    ext = Backend.text_extents(ctx, s)
     dx = halign === :center ? -ext[3] / 2 : halign === :right ? -ext[3] : 0.0
-    Cairo.move_to(ctx, x + dx, y)
-    Cairo.show_text(ctx, s)
+    Backend.move_to(ctx, x + dx, y)
+    Backend.show_text(ctx, s)
     return nothing
 end
 "Text centred at (x, y), turned a quarter anticlockwise (a y label)."
 function vtext!(c::Canvas, x::Float64, y::Float64, s::String, size::Float64)
     ctx = c.ctx
-    Cairo.save(ctx)
-    Cairo.translate(ctx, x, y)
-    Cairo.rotate(ctx, -pi / 2)
+    Backend.save(ctx)
+    Backend.translate(ctx, x, y)
+    Backend.rotate(ctx, -pi / 2)
     text!(c, 0.0, 0.0, s, size, :center, (0.0, 0.0, 0.0, 1.0))
-    Cairo.restore(ctx)
+    Backend.restore(ctx)
     return nothing
 end
 function fillrect!(c::Canvas, x::Float64, y::Float64, w::Float64, h::Float64, col::NTuple{4,Float64})
     ctx = c.ctx
-    Cairo.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
-    Cairo.rectangle(ctx, x, y, w, h)
-    Cairo.fill(ctx)
+    Backend.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
+    Backend.rectangle(ctx, x, y, w, h)
+    Backend.fill(ctx)
     return nothing
 end
 "A line with a colour per point: each segment stroked alone, its colour going linearly from its start's to its end's."
 function gradientline!(c::Canvas, xs::Vector{Float64}, ys::Vector{Float64}, cols::Vector{NTuple{4,Float64}}, lw::Float64)
     ctx = c.ctx
-    Cairo.set_line_width(ctx, lw)
+    Backend.set_line_width(ctx, lw)
     for i in 1:length(xs)-1
         a, b = cols[i], cols[i+1]
         if a == b
-            Cairo.set_source_rgba(ctx, a[1], a[2], a[3], a[4])
+            Backend.set_source_rgba(ctx, a[1], a[2], a[3], a[4])
         else
-            pat = Cairo.pattern_create_linear(xs[i], ys[i], xs[i+1], ys[i+1])
-            Cairo.pattern_add_color_stop_rgba(pat, 0.0, a[1], a[2], a[3], a[4])
-            Cairo.pattern_add_color_stop_rgba(pat, 1.0, b[1], b[2], b[3], b[4])
-            Cairo.set_source(ctx, pat)
+            pat = Backend.pattern_create_linear(xs[i], ys[i], xs[i+1], ys[i+1])
+            Backend.pattern_add_color_stop_rgba(pat, 0.0, a[1], a[2], a[3], a[4])
+            Backend.pattern_add_color_stop_rgba(pat, 1.0, b[1], b[2], b[3], b[4])
+            Backend.set_source(ctx, pat)
         end
-        Cairo.move_to(ctx, xs[i], ys[i])
-        Cairo.line_to(ctx, xs[i+1], ys[i+1])
-        Cairo.stroke(ctx)
+        Backend.move_to(ctx, xs[i], ys[i])
+        Backend.line_to(ctx, xs[i+1], ys[i+1])
+        Backend.stroke(ctx)
     end
     return nothing
 end
-writepng(c::Canvas, path::String) = (Cairo.write_to_png(c.surface, path); nothing)
+writepng(c::Canvas, path::String) = (Backend.write_to_png(c.surface, path); nothing)
 
 # --- plots: a recipe trait ----------------------------------------------------------------------
 
@@ -412,13 +410,13 @@ function drawmarkers(@specialize(m::MarkerShape), c::Canvas, xs::Vector{Float64}
         o = outline(m, i)
         isempty(o) && continue
         col = cols[i]
-        Cairo.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
-        Cairo.move_to(ctx, xs[i] + r * o[1][1], ys[i] + r * o[1][2])
+        Backend.set_source_rgba(ctx, col[1], col[2], col[3], col[4])
+        Backend.move_to(ctx, xs[i] + r * o[1][1], ys[i] + r * o[1][2])
         for k in 2:length(o)
-            Cairo.line_to(ctx, xs[i] + r * o[k][1], ys[i] + r * o[k][2])
+            Backend.line_to(ctx, xs[i] + r * o[k][1], ys[i] + r * o[k][2])
         end
-        Cairo.close_path(ctx)
-        Cairo.fill(ctx)
+        Backend.close_path(ctx)
+        Backend.fill(ctx)
     end
     return nothing
 end
@@ -779,24 +777,24 @@ function drawaxis!(c::Canvas, ax::Axis, x0::Float64, y0::Float64, w::Float64, h:
         isempty(ax.ylabel) || vtext!(c, x0 + 14.0, (top + b) / 2, ax.ylabel, 12.0)
     end
     clip = any(!isnan, ax.limits)                      # fixed limits: what lies outside the plot area is cut off
-    clip && (Cairo.save(c.ctx); Cairo.rectangle(c.ctx, l, top, r - l, b - top); Cairo.clip(c.ctx))
+    clip && (Backend.save(c.ctx); Backend.rectangle(c.ctx, l, top, r - l, b - top); Backend.clip(c.ctx))
     for p in ax.plots
         draw!(p, c, t)                                 # one dispatch per plot; its loops run compiled per key
     end
-    clip && Cairo.restore(c.ctx)
+    clip && Backend.restore(c.ctx)
     ax.legend === :none || drawlegend!(c, ax, l, r, top, b)
     return nothing
 end
 "The axis's legend, in the plot area from (`l`, `top`) to (`r`, `b`): a line per plot with a label, its sample before it."
 function drawlegend!(c::Canvas, ax::Axis, l::Float64, r::Float64, top::Float64, b::Float64)
     n, textwidth = 0, 0.0
-    Cairo.select_font_face(c.ctx, "Sans", Cairo.FONT_SLANT_NORMAL, Cairo.FONT_WEIGHT_NORMAL)
-    Cairo.set_font_size(c.ctx, 11.0)
+    Backend.select_sans(c.ctx)
+    Backend.set_font_size(c.ctx, 11.0)
     for p in ax.plots
         s = plotlabel(p)
         isempty(s) && continue
         n += 1
-        textwidth = max(textwidth, Cairo.text_extents(c.ctx, s)[3])
+        textwidth = max(textwidth, Backend.text_extents(c.ctx, s)[3])
     end
     n == 0 && return nothing
     row, sample, pad, margin = 18.0, 22.0, 7.0, 8.0
@@ -845,7 +843,7 @@ end
 function render_png(f::Figure, path::String, px_per_unit::Float64)
     W, H = f.width, f.height
     c = newcanvas(round(Int, W * px_per_unit), round(Int, H * px_per_unit))
-    px_per_unit == 1.0 || Cairo.scale(c.ctx, px_per_unit, px_per_unit)
+    px_per_unit == 1.0 || Backend.scale(c.ctx, px_per_unit, px_per_unit)
     fillrect!(c, 0.0, 0.0, Float64(W), Float64(H), (1.0, 1.0, 1.0, 1.0))
     rows, cols = 1, 1
     for ax in f.axes

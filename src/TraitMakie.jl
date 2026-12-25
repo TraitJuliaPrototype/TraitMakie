@@ -10,8 +10,8 @@ The second demonstrator of the trait world's viability; see README.md.
 This module is the ordinary one that pairs with the trait module. It converts arguments such as
 `x, y` vectors into one value the trait module's bounds take (note "Types that only convert"),
 checks names (colours, markers, steps) with messages that list the choices, and translates a
-value assigned to a plot's attribute at the attribute's bound (`p.color = x`). PlotCore calls
-Cairo directly (wrapping by facts).
+value assigned to a plot's attribute at the attribute's bound (`p.color = x`). PlotCore draws
+through `Backend`, which holds each function of Cairo's that it calls.
 """
 module TraitMakie
 using TraitWorld
@@ -20,6 +20,7 @@ using TraitWorld
 # umbrella that owns the names declares both joint owners (traits §10.1)
 @joint_owners MakieCompat MakieCompatStats
 
+include("Backend.jl")
 include("PlotCore.jl")
 using .PlotCore
 export Figure, Axis, lines, lines!, scatter, scatter!, barplot, barplot!, hist, hist!, vlines!, stairs, stairs!, band, band!,
