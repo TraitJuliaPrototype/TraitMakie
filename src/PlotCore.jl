@@ -657,9 +657,9 @@ function addlegend!(ax::Axis, position::Symbol)::Nothing
     return nothing
 end
 "Hide the axis's decorations: ticks, their labels, the grid and the axis labels (the frame and the title stay)."
-hidedecorations!(ax::Axis) = (ax.decorations = false; nothing)
+hidedecorations!(ax::Axis)::Nothing = (ax.decorations = false; nothing)
 "Fix the axis's limits in data coordinates; `NaN` leaves a side to the data."
-setlimits!(ax::Axis, xmin::Float64, xmax::Float64, ymin::Float64, ymax::Float64) = (ax.limits = (xmin, xmax, ymin, ymax); nothing)
+setlimits!(ax::Axis, xmin::Float64, xmax::Float64, ymin::Float64, ymax::Float64)::Nothing = (ax.limits = (xmin, xmax, ymin, ymax); nothing)
 "A figure: its size in units (pixels at `px_per_unit = 1`) and its axes, laid out in a grid of equal cells."
 struct Figure
     width::Int
@@ -671,16 +671,16 @@ const PALETTE = NTuple{4,Float64}[(0 / 255, 114 / 255, 178 / 255, 1.0), (230 / 2
     (0 / 255, 158 / 255, 115 / 255, 1.0), (204 / 255, 121 / 255, 167 / 255, 1.0), (86 / 255, 180 / 255, 233 / 255, 1.0),
     (213 / 255, 94 / 255, 0 / 255, 1.0), (240 / 255, 228 / 255, 66 / 255, 1.0)]
 "The axis's next colour of the palette for a kind of plot (`:lines`, `:scatter`): the first line and the first scatter share one, as in Makie."
-nextcolor!(ax::Axis, kind::Symbol) = (k = ax.cycled[kind] = get(ax.cycled, kind, 0) + 1; PALETTE[mod1(k, length(PALETTE))])
+nextcolor!(ax::Axis, kind::Symbol)::NTuple{4,Float64} = (k = ax.cycled[kind] = get(ax.cycled, kind, 0) + 1; PALETTE[mod1(k, length(PALETTE))])
 "Give plot `k` another colour, of any conforming type: a symbol, a vector, a user's gradient (one dispatch per change)."
-Base.@nospecializeinfer recolor!(ax::Axis, k::Int, @nospecialize(c::ColorSpec)) = setcolor!(ax.plots[k], c)   # compiled once; the colour passed as given
+Base.@nospecializeinfer recolor!(ax::Axis, k::Int, @nospecialize(c::ColorSpec))::Nothing = setcolor!(ax.plots[k], c)   # compiled once; the colour passed as given
 
 "A figure with one linear axis."
-newfigure(width::Int, height::Int, title::String, xlabel::String, ylabel::String) =
+newfigure(width::Int, height::Int, title::String, xlabel::String, ylabel::String)::Figure =
     Figure(width, height, Axis[Axis(Plot[], title, xlabel, ylabel, identity, identity, 1, 1)])
-newfigure(width::Int, height::Int, title::String) = newfigure(width, height, title, "", "")
+newfigure(width::Int, height::Int, title::String)::Figure = newfigure(width, height, title, "", "")
 "Add an axis in cell (`row`, `col`) with scales of any conforming type, kept as given (the door compiled once, `@nospecialize`)."
-Base.@nospecializeinfer function add_axis!(f::Figure, row::Int, col::Int, @nospecialize(xscale::Scale), @nospecialize(yscale::Scale), title::String, xlabel::String, ylabel::String)
+Base.@nospecializeinfer function add_axis!(f::Figure, row::Int, col::Int, @nospecialize(xscale::Scale), @nospecialize(yscale::Scale), title::String, xlabel::String, ylabel::String)::Axis
     (row >= 1 && col >= 1) || throw(ArgumentError("a grid cell is (row, col) from (1, 1), not ($row, $col)"))
     ax = Axis(Plot[], title, xlabel, ylabel, xscale, yscale, row, col)
     push!(f.axes, ax)
@@ -688,53 +688,53 @@ Base.@nospecializeinfer function add_axis!(f::Figure, row::Int, col::Int, @nospe
 end
 
 "Add a plot of any conforming type (a user's recipe) to the axis, kept as given (the door compiled once, `@nospecialize`)."
-Base.@nospecializeinfer add_plot!(ax::Axis, @nospecialize(p::Plot)) = (push!(ax.plots, p); nothing)
+Base.@nospecializeinfer add_plot!(ax::Axis, @nospecialize(p::Plot))::Nothing = (push!(ax.plots, p); nothing)
 # the library's recipes, made from arguments each door takes `@nospecialize` (compiled once): each keeps its
 # plot in the axis as a box, `Dynamic{Plot}`, and returns the plot
-Base.@nospecializeinfer function add_lines!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), linewidth::Float64, label::String)
+Base.@nospecializeinfer function add_lines!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), linewidth::Float64, label::String)::Lines
     p = Lines(pos, color, linewidth, label)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_scatter!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), markersize::Float64, @nospecialize(marker::MarkerShape), label::String)
+Base.@nospecializeinfer function add_scatter!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), markersize::Float64, @nospecialize(marker::MarkerShape), label::String)::Scatter
     p = Scatter(pos, color, markersize, marker, label)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_bars!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), width::Float64)
+Base.@nospecializeinfer function add_bars!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), width::Float64)::Bars
     p = Bars(pos, color, width)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_vlines!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), linewidth::Float64)
+Base.@nospecializeinfer function add_vlines!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec), linewidth::Float64)::VLines
     p = VLines(pos, color, linewidth)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_poly!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec))
+Base.@nospecializeinfer function add_poly!(ax::Axis, @nospecialize(pos::Positions), @nospecialize(color::ColorSpec))::Poly
     p = Poly(pos, color)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_labels!(ax::Axis, @nospecialize(pos::Positions), texts::Vector{String}, @nospecialize(color::ColorSpec), fontsize::Float64, align::Symbol)
+Base.@nospecializeinfer function add_labels!(ax::Axis, @nospecialize(pos::Positions), texts::Vector{String}, @nospecialize(color::ColorSpec), fontsize::Float64, align::Symbol)::Labels
     p = Labels(pos, texts, color, fontsize, align)
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
 const NOPOINTS = Matrix{Float64}(undef, 0, 2)
-Base.@nospecializeinfer function add_stairs!(ax::Axis, @nospecialize(pos::Positions), step::Symbol, @nospecialize(color::ColorSpec), linewidth::Float64)
+Base.@nospecializeinfer function add_stairs!(ax::Axis, @nospecialize(pos::Positions), step::Symbol, @nospecialize(color::ColorSpec), linewidth::Float64)::Stairs
     c = color
     p = Stairs(pos, step, c, linewidth, Lines(Dynamic{Positions}(NOPOINTS), c, linewidth))
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_hist!(ax::Axis, @nospecialize(values::Sample), bins::Int, @nospecialize(color::ColorSpec))
+Base.@nospecializeinfer function add_hist!(ax::Axis, @nospecialize(values::Sample), bins::Int, @nospecialize(color::ColorSpec))::Hist
     c = color
     p = Hist(values, bins, c, Bars(Dynamic{Positions}(NOPOINTS), c, 1.0))
     push!(ax.plots, Dynamic{Plot}(p))
     return p
 end
-Base.@nospecializeinfer function add_band!(ax::Axis, @nospecialize(lower::Positions), @nospecialize(upper::Positions), @nospecialize(color::ColorSpec))
+Base.@nospecializeinfer function add_band!(ax::Axis, @nospecialize(lower::Positions), @nospecialize(upper::Positions), @nospecialize(color::ColorSpec))::Band
     c = color
     p = Band(lower, upper, c, Poly(Dynamic{Positions}(NOPOINTS), c))
     push!(ax.plots, Dynamic{Plot}(p))
@@ -840,7 +840,7 @@ function Base.show(io::IO, ::MIME"text/plain", f::Figure)
 end
 
 "Render a figure into a PNG file, `px_per_unit` pixels per unit of the figure's size."
-function render_png(f::Figure, path::String, px_per_unit::Float64)
+function render_png(f::Figure, path::String, px_per_unit::Float64)::Nothing
     W, H = f.width, f.height
     c = newcanvas(round(Int, W * px_per_unit), round(Int, H * px_per_unit))
     px_per_unit == 1.0 || Backend.scale(c.ctx, px_per_unit, px_per_unit)
@@ -856,6 +856,6 @@ function render_png(f::Figure, path::String, px_per_unit::Float64)
     writepng(c, path)
     return nothing
 end
-render_png(f::Figure, path::String) = render_png(f, path, 1.0)
+render_png(f::Figure, path::String)::Nothing = render_png(f, path, 1.0)
 
 end
