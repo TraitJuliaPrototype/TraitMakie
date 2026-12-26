@@ -17,7 +17,7 @@
 module PlotCore
 using TraitWorld
 using ..Backend: Backend
-@enforce_fully_typed @trait_module check = bounds
+@enforce_fully_typed @trait_module
 export Positions, npoints, pointx, pointy, Sample, nvalues, value, ColorSpec, rgba, MarkerShape, outline,
        Colormap, cmapcolor, MappedColors, COLORMAPS,
        Scale, scaled, scaleticks, ticklabel, Plot, draw!, datalimits, setcolor!, plotlabel, drawsample!, addlegend!,

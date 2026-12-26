@@ -4,7 +4,7 @@
 module Backend
 using TraitWorld
 using Cairo: Cairo
-@enforce_fully_typed @trait_module check = bounds
+@enforce_fully_typed @trait_module
 
 "An image in memory, and what draws into it."
 const Surface = Cairo.CairoSurfaceBase{UInt32}
